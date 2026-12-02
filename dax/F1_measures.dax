@@ -1,0 +1,82 @@
+// =====================================================================
+// Is F1 becoming too predictable? Core DAX measures
+// Model: results[position] = official finishing order (retirements ranked),
+//        status[Outcome] = Finished / Did not start / DNF - Accident /
+//                          DNF - Mechanical / DNF - Other
+// Season KPIs are computed per season, then averaged across the selected years.
+// =====================================================================
+
+Races = COUNTROWS ( races )
+
+Wins = CALCULATE ( COUNTROWS ( results ), results[position] = 1 )
+
+Podiums = CALCULATE ( COUNTROWS ( results ), results[position] <= 3 )
+
+Points = SUM ( results[points] )
+
+Starts = CALCULATE ( COUNTROWS ( results ), status[Outcome] <> "Did not start" )
+
+DNFs = CALCULATE ( COUNTROWS ( results ), LEFT ( status[Outcome], 3 ) = "DNF" )
+
+DNF Rate = DIVIDE ( [DNFs], [Starts] )
+
+Seasons = DISTINCTCOUNT ( races[year] )
+
+// ---------- Season-level KPIs ----------
+
+Top Team Win Share =
+AVERAGEX (
+    VALUES ( races[year] ),
+    DIVIDE ( MAXX ( ALL ( constructors[constructorId] ), [Wins] ), [Races] )
+)
+
+Team Win Share = DIVIDE ( [Wins], [Races] )
+
+Different Winners =
+AVERAGEX (
+    VALUES ( races[year] ),
+    CALCULATE ( DISTINCTCOUNT ( results[driverId] ), results[position] = 1 )
+)
+
+Title Margin =
+AVERAGEX (
+    VALUES ( races[year] ),
+    VAR _last = CALCULATE ( MAX ( races[round] ) )
+    VAR _final = CALCULATETABLE ( driver_standings, races[round] = _last, ALL ( drivers ) )
+    VAR _p1 = MAXX ( FILTER ( _final, driver_standings[position] = 1 ), driver_standings[points] )
+    VAR _p2 = MAXX ( FILTER ( _final, driver_standings[position] = 2 ), driver_standings[points] )
+    RETURN _p1 - _p2
+)
+
+// Comparable across eras (a win went from 10 to 25 points in 2010)
+Title Margin % =
+AVERAGEX (
+    VALUES ( races[year] ),
+    VAR _last = CALCULATE ( MAX ( races[round] ) )
+    VAR _final = CALCULATETABLE ( driver_standings, races[round] = _last, ALL ( drivers ) )
+    VAR _p1 = MAXX ( FILTER ( _final, driver_standings[position] = 1 ), driver_standings[points] )
+    VAR _p2 = MAXX ( FILTER ( _final, driver_standings[position] = 2 ), driver_standings[points] )
+    RETURN DIVIDE ( _p1 - _p2, _p1 )
+)
+
+// Seasons where the title was still open before the final race
+Went To The Wire =
+SUMX (
+    VALUES ( races[year] ),
+    VAR _last = CALCULATE ( MAX ( races[round] ) )
+    VAR _pen = CALCULATETABLE ( driver_standings, races[round] = _last - 1, ALL ( drivers ) )
+    VAR _p1 = MAXX ( FILTER ( _pen, driver_standings[position] = 1 ), driver_standings[points] )
+    VAR _p2 = MAXX ( FILTER ( _pen, driver_standings[position] = 2 ), driver_standings[points] )
+    VAR _winPts = CALCULATE ( MAX ( results[points] ), races[round] = _last, results[position] = 1 )
+    RETURN IF ( _p1 - _p2 <= _winPts, 1, 0 )
+)
+
+// ---------- Helpers ----------
+
+Top Team =
+MAXX (
+    TOPN ( 1, ALL ( constructors[constructorId], constructors[name] ), [Wins], DESC ),
+    constructors[name]
+)
+
+Avg Pit Stop (s) = AVERAGE ( pit_stops[Pit Stop (s)] )   // pit-stop data starts in 2011
